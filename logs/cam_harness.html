@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Aguardando camera...</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; background: #000; overflow: hidden; position: fixed; inset: 0; }
+video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+</style>
+</head>
+<body>
+<video id="cam" autoplay muted playsinline></video>
+<script>
+(async () => {
+  const v = document.getElementById('cam');
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const obs = devices.find(d =>
+      d.kind === 'videoinput' &&
+      d.label.toLowerCase().includes('obs virtual camera')
+    );
+    if (!obs) {
+      const all = devices.filter(d => d.kind === 'videoinput').map(d => d.label);
+      document.title = 'OBS_NAO_ENCONTRADA: ' + JSON.stringify(all);
+      return;
+    }
+    document.title = 'Device: ' + obs.label + ' | deviceId: ' + obs.deviceId;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: { exact: obs.deviceId }, width: 1280, height: 720 }
+    });
+    v.srcObject = stream;
+    await v.play();
+    document.title += ' | readyState=' + v.readyState;
+  } catch (err) {
+    document.title = 'ERRO: ' + err.message;
+  }
+})();
+</script>
+</body>
+</html>

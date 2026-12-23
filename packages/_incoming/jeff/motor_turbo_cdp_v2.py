@@ -48,7 +48,7 @@ try:
 except ImportError:
     _ws_sync = None
 
-CDP_URL_PADRAO = "http://127.0.0.1:9225"
+CDP_URL_PADRAO = f"http://127.0.0.1:{os.environ['FLOW_CDP_PORT']}"
 _SSL_CTX_UNVERIFIED = ssl._create_unverified_context()
 
 
@@ -300,7 +300,8 @@ def gerar_imagem_rpc_v2(
     Dispara geração de imagem (`ogiZ0b`) com micro-cadenciamento de `0.25s`, rotação automática
     de modelos (`BELUGA` / `HARBOR_SEAL` / `GEM_PIX_2`) e auto-reload caso ocorra `INCOMUM`.
     """
-    ordem_candidatos = []
+    _verificar_saldo(cdp_url)
+    ordem_candidatos = ["BELUGA"]
     for m_cand in (modelo or "BELUGA", "BELUGA", "HARBOR_SEAL", "GEM_PIX_2"):
         if m_cand not in ordem_candidatos and m_cand not in _QUOTA_DIARIA_IMAGEM_ESGOTADA:
             ordem_candidatos.append(m_cand)
@@ -360,6 +361,67 @@ def gerar_imagem_rpc_v2(
     return res
 
 
+def _verificar_saldo(cdp_url: str = CDP_URL_PADRAO) -> dict:
+    res = eval_flow_js_paralelo(
+        """async () => {
+            const c = window.__FLOW;
+            if (!c || typeof c.core.credito !== 'function') return { ok: false };
+            const info = c.info();
+            const r = await c.core.credito(info.projeto);
+            return { ok: true, creditos: r.creditos, s: r.s };
+        }""",
+        None,
+        cdp_url=cdp_url,
+        timeout_s=30.0,
+    )
+    if isinstance(res, dict) and res.get("ok"):
+        creditos = res.get("creditos")
+        if isinstance(creditos, (int, float)) and creditos <= 0:
+            raise RuntimeError("SALDO_DRENADO")
+    return res
+
+
+def _obter_modelos_video_catalogo(cdp_url: str = CDP_URL_PADRAO) -> List[str]:
+    res = eval_flow_js_paralelo(
+        """async () => {
+            try {
+                const p = window.__FLOW.core.info().projeto;
+                const r = await fetch(
+                    'https://flow.google.com/_/LabsTailwindUi/data/batchexecute',
+                    { method: 'POST', credentials: 'include',
+                      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                      body: 'f.req=' + encodeURIComponent(JSON.stringify([[[
+                        'F611Jc','["' + p + '"]',null,'1'
+                      ]]])) + '&'
+                    }
+                );
+                const txt = await r.text();
+                const parts = txt.split('\n');
+                for (const line of parts) {
+                    try {
+                        const d = JSON.parse(line);
+                        const data = d[0][2];
+                        const parsed = JSON.parse(data);
+                        const catalogo = parsed[1] || [];
+                        const gratis = catalogo
+                            .filter(m => m.costs && m.costs['3'] === 0)
+                            .map(m => m.id || m.modelId || m.name)
+                            .filter(Boolean);
+                        if (gratis.length > 0) return gratis;
+                    } catch(e) {}
+                }
+            } catch(e) {}
+            return [];
+        }""",
+        None,
+        cdp_url=cdp_url,
+        timeout_s=30.0,
+    )
+    if isinstance(res, list) and len(res) > 0:
+        return res
+    return ["veo_3_1_i2v_lite_low_priority"]
+
+
 def gerar_video_rpc_v2(
     prompt: str,
     first_frame_id: Optional[str] = None,
@@ -370,13 +432,16 @@ def gerar_video_rpc_v2(
     aspecto: int = 1,
     cdp_url: str = CDP_URL_PADRAO,
 ) -> Dict[str, Any]:
-    """
-    Dispara geração de vídeo (`eb1hJf` i2v / `MZZa6b` r2v / `nprQif` interpolation / `YhhmEf` t2v)
-    com micro-cadenciamento não-bloqueante de `2.2s` na partida e auto-reload contra `INCOMUM`.
-    """
+    _verificar_saldo(cdp_url)
+    modelos_catalogo = _obter_modelos_video_catalogo(cdp_url)
     modelos_tentativa = []
+    for m_cand in (modelo or f"veo_3_1_{tipo}_lite_low_priority",):
+        if m_cand and m_cand not in modelos_tentativa:
+            modelos_tentativa.append(m_cand)
+    for m_cand in modelos_catalogo:
+        if m_cand not in modelos_tentativa:
+            modelos_tentativa.append(m_cand)
     for m_cand in (
-        modelo or f"veo_3_1_{tipo}_lite_low_priority",
         f"veo_3_1_{tipo}_lite_low_priority",
         f"veo_3_1_{tipo}_lite",
         "abra_i2v_8s" if tipo == "i2v" else f"veo_3_1_{tipo}_s_fast_fl",

@@ -1,0 +1,46 @@
+ADSPOWER PROBE — 2026-12-23
+============================================================
+
+1. VALIDAÇÃO DA CHAVE
+   ADSPOWER_API_KEY = "658c3dc0a3ff2bdba50682bcd165bceb00a7ae09d5e0b679"
+   Tamanho: 48 hex
+   Chave confere com a exibida no Settings do AdsPower
+
+2. TESTE DE AUTENTICAÇÃO
+   (a) GET /api/v1/user/list?page=1&page_size=5&api-key=<chave>
+       Resposta: code=-1 "Require api-key"
+       Veredito: query param api-key NÃO funciona
+
+   (b) GET /api/v1/browser/start?user_id=1 (sem auth)
+       Resposta: code=-1 "Require api-key"
+       Veredito: API fechada sem auth
+
+   (c) GET /api/v1/browser/start?user_id=1 (Authorization: Bearer <chave>)
+       Resposta: code=-1 "Profile does not exist"
+       Veredito: BEARER FUNCIONOU! Autenticação OK, mas perfil não existe
+
+3. CRIAÇÃO DE PERFIL
+   POST /api/v1/user/create (Authorization: Bearer <chave>)
+   Resposta: code=-1 "This feature is only available in paid subscriptions."
+   Veredito: criar perfil via API exige plano pago
+
+4. LISTAGEM DE PERFIS
+   GET /api/v1/user/list (Authorization: Bearer <chave>)
+   Resposta: code=-1 "This feature is only available in paid subscriptions."
+   Veredito: listar perfis via API exige plano pago
+
+============================================================
+VEREDITO FINAL: CHAVE_VALIDA_MAS_SEM_PERFIL
+
+A chave "658c3dc0a3ff2bdba50682bcd165bceb00a7ae09d5e0b679" é válida.
+O AdsPower Local API aceita Authorization: Bearer <chave>.
+Porém, a API de criação/gestão de perfis exige plano pago.
+
+Para o L5 funcionar sem plano pago:
+  1. Crie um perfil manualmente no AdsPower GUI
+  2. Copie o user_id do perfil criado
+  3. Passe como --perfil-id ao rodar o orquestrador
+
+Correção aplicada no código:
+  - verify_bridge.py e conta_builder.py agora usam
+    Authorization: Bearer <chave> como método principal
